@@ -1656,3 +1656,24 @@ Mobile `todo.tsx`（待辦類型從 2 個 chip 選項擴充為 4 個，`yearly` 
 `python3 -m pytest -q` 555 passed（新增 14 支測試），`ruff check` 乾淨，Mobile `tsc --noEmit`
 零錯誤。`docs/specs/SPEC.md` 新增 FR-31f、`docs/reference/db_schema.md`／`api_schema.md` 同步
 更新。尚未 commit，待 Robin 確認。
+
+
+## 2026-12-14 Mobile UI 微調：每年固定一天改用行事曆選取、每月固定第N個星期幾拆成兩個標題區塊
+
+**狀態**：accepted
+
+**背景**：Robin 檢視 2026-12-13 新增的兩種常態性類型 UI 後回報兩個問題：(1)「每年固定一天」用兩個
+數字輸入框分別填月份跟日期，格式容易輸入錯誤且版面容易跑版，既然一次性待辦本來就有行事曆選取元件
+可以點日期，沒必要另外做一套輸入框；(2)「每月固定第N個星期幾」把「第幾個」跟「星期幾」兩排 chip
+直接疊在一起沒有任何標題區隔，使用者無法一眼分辨兩排各自代表什麼。
+
+**決策**：「每年固定一天」改用既有 `TodoCalendarPicker`（跟一次性待辦共用同一個行事曆選取元件），
+以當前年份當佔位年份顯示（僅供選取用、不會儲存），選取後只取該日期的月/日存入
+`recurrence_month`／`recurrence_day`，忽略年份。「每月固定第N個星期幾」的兩排 chip 之間補上各自
+的小標題文字（「第幾個」／「星期幾」），不再混在同一個「每月固定第幾個星期幾」標題底下。
+
+**後果**：`mobile/app/todo.tsx` 調整：新增 `yearlyDate` state 作為行事曆選取元件的顯示用日期，
+`onChange` 回呼只取月/日寫入既有欄位；移除原本的 `recurrenceMonth`／`recurrenceDay` 兩個數字輸入框
+與未使用的 `rowFields`／`rowField` 樣式；`monthly_weekday` 區塊補上「第幾個」／「星期幾」兩個子標題。
+純前端 UI 調整，不影響後端欄位與驗證邏輯，不需 Migration。Mobile `tsc --noEmit` 零錯誤。尚未
+commit，待 Robin 確認。

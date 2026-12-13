@@ -184,6 +184,18 @@ function TodoModal({ initial, onClose, onSaved, request }: { initial: TodoItem |
   const [recurrenceType, setRecurrenceType] = useState<TodoRecurrenceType>(initial?.recurrence_type ?? "once");
   const [recurrenceDay, setRecurrenceDay] = useState(initial?.recurrence_day ? String(initial.recurrence_day) : "");
   const [recurrenceMonth, setRecurrenceMonth] = useState(initial?.recurrence_month ? String(initial.recurrence_month) : "");
+  // 2026-12-14（Robin 反饋）：每年固定一天改用跟一次性待辦相同的行事曆選取元件，不要另外做容易跑版
+  // 的月/日數字輸入框；年份只是行事曆元件要求要有合法日期，顯示用，實際只取月/日存入
+  // recurrence_month／recurrence_day。
+  const [yearlyDate, setYearlyDate] = useState(() => {
+    if (initial?.recurrence_month && initial?.recurrence_day) {
+      const year = Number(todayIsoDate().slice(0, 4));
+      const month = String(initial.recurrence_month).padStart(2, "0");
+      const day = String(initial.recurrence_day).padStart(2, "0");
+      return `${year}-${month}-${day}`;
+    }
+    return todayIsoDate();
+  });
   const [recurrenceWeekday, setRecurrenceWeekday] = useState<number | null>(initial?.recurrence_weekday ?? null);
   const [recurrenceWeekOrdinal, setRecurrenceWeekOrdinal] = useState<number | null>(initial?.recurrence_week_ordinal ?? null);
   const [remindStartDate, setRemindStartDate] = useState(initial?.remind_start_date ?? todayIsoDate());
@@ -266,15 +278,20 @@ function TodoModal({ initial, onClose, onSaved, request }: { initial: TodoItem |
       ? <View style={styles.field}><Text style={styles.label}>每月固定日期</Text><TextInput inputMode="numeric" onChangeText={(value) => setRecurrenceDay(value.replace(/\D/g, ""))} placeholder="1-31" placeholderTextColor={colors.textMuted} style={[styles.input, styles.iosInputFontSize]} value={recurrenceDay} /></View>
       : recurrenceType === "yearly"
       ? <View style={styles.field}>
-          <Text style={styles.label}>每年固定月/日</Text>
-          <View style={styles.rowFields}>
-            <TextInput inputMode="numeric" onChangeText={(value) => setRecurrenceMonth(value.replace(/\D/g, ""))} placeholder="月（1-12）" placeholderTextColor={colors.textMuted} style={[styles.input, styles.iosInputFontSize, styles.rowField]} value={recurrenceMonth} />
-            <TextInput inputMode="numeric" onChangeText={(value) => setRecurrenceDay(value.replace(/\D/g, ""))} placeholder="日（1-31）" placeholderTextColor={colors.textMuted} style={[styles.input, styles.iosInputFontSize, styles.rowField]} value={recurrenceDay} />
-          </View>
+          <Text style={styles.label}>每年固定月/日（年份僅供選取，不會儲存）</Text>
+          <TodoCalendarPicker
+            endDate={yearlyDate}
+            onChange={(range) => {
+              setYearlyDate(range.start);
+              setRecurrenceMonth(String(Number(range.start.slice(5, 7))));
+              setRecurrenceDay(String(Number(range.start.slice(8, 10))));
+            }}
+            startDate={yearlyDate}
+          />
         </View>
       : recurrenceType === "monthly_weekday"
       ? <View style={styles.field}>
-          <Text style={styles.label}>每月固定第幾個星期幾</Text>
+          <Text style={styles.label}>第幾個</Text>
           <View style={styles.chipRow}>
             {WEEK_ORDINAL_OPTIONS.map((option) => {
               const selected = recurrenceWeekOrdinal === option.value;
@@ -283,6 +300,7 @@ function TodoModal({ initial, onClose, onSaved, request }: { initial: TodoItem |
               </Pressable>;
             })}
           </View>
+          <Text style={styles.label}>星期幾</Text>
           <View style={styles.chipRow}>
             {WEEKDAY_OPTIONS.map((option) => {
               const selected = recurrenceWeekday === option.value;
@@ -316,7 +334,7 @@ const createStyles = (colors: ReturnType<typeof useAppPreferences>["colors"], th
   message: { color: colors.danger, fontWeight: "700", textAlign: "center" }, empty: { color: colors.textMuted, padding: 24, textAlign: "center" }, card: { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: 16, borderWidth: 1, gap: 8, padding: 17 }, cardHeading: { alignItems: "flex-start", flexDirection: "row", gap: 10, justifyContent: "space-between" }, cardTitle: { color: colors.text, flex: 1, fontSize: 16, fontWeight: "900" }, meta: { color: colors.textMuted, fontSize: 12, fontWeight: "700" },
   actions: { flexDirection: "row", gap: 8, justifyContent: "flex-end" }, edit: { backgroundColor: colors.primarySoft, borderRadius: 9, paddingHorizontal: 14, paddingVertical: 8 }, editText: { color: colors.primaryDark, fontWeight: "800" }, delete: { backgroundColor: theme === "dark" ? "#432823" : "#FAD7D5", borderRadius: 9, paddingHorizontal: 14, paddingVertical: 8 }, deleteText: { color: colors.danger, fontWeight: "800" }, readOnly: { color: colors.textMuted, fontSize: 11 }, remindMeta: { color: colors.textMuted, fontSize: 12, fontWeight: "700" },
   modalRoot: { alignItems: "center", flex: 1, justifyContent: "center", padding: 18, width: "100%" }, backdrop: { backgroundColor: "rgba(18,35,32,.5)", bottom: 0, left: 0, position: "absolute", right: 0, top: 0 }, modalCard: { backgroundColor: colors.surface, borderRadius: 20, maxHeight: "94%", maxWidth: 480, width: "100%" }, close: { padding: 12, position: "absolute", right: 4, top: 4, zIndex: 2 }, modalContent: { gap: 13, padding: 22, paddingTop: 45 }, modalTitle: { color: colors.text, fontSize: 22, fontWeight: "900" },
-  field: { gap: 7 }, label: { color: colors.text, fontSize: 14, fontWeight: "800" }, input: { backgroundColor: theme === "dark" ? "#22332F" : colors.white, borderColor: colors.border, borderRadius: 11, borderWidth: 1, color: colors.text, padding: 12 }, multiline: { minHeight: 90, textAlignVertical: "top" }, iosInputFontSize: { fontSize: 16 }, rowFields: { flexDirection: "row", gap: 10 }, rowField: { flex: 1 },
+  field: { gap: 7 }, label: { color: colors.text, fontSize: 14, fontWeight: "800" }, input: { backgroundColor: theme === "dark" ? "#22332F" : colors.white, borderColor: colors.border, borderRadius: 11, borderWidth: 1, color: colors.text, padding: 12 }, multiline: { minHeight: 90, textAlignVertical: "top" }, iosInputFontSize: { fontSize: 16 },
   chipRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 }, chip: { backgroundColor: theme === "dark" ? "#22332F" : colors.white, borderColor: colors.border, borderRadius: 999, borderWidth: 1, paddingHorizontal: 14, paddingVertical: 8 }, chipSelected: { backgroundColor: colors.primary, borderColor: colors.primary }, chipText: { color: colors.text, fontWeight: "700" }, chipTextSelected: { color: theme === "dark" ? colors.background : colors.white },
   cancel: { borderColor: colors.border, borderRadius: 10, borderWidth: 1, paddingHorizontal: 18, paddingVertical: 10 }, cancelText: { color: colors.textMuted, fontWeight: "800" }, save: { backgroundColor: colors.primary, borderRadius: 10, paddingHorizontal: 20, paddingVertical: 10 }, saveText: { color: theme === "dark" ? colors.background : colors.white, fontWeight: "900" },
   deleteBackdrop: { alignItems: "center", backgroundColor: "rgba(18,35,32,.5)", flex: 1, justifyContent: "center", padding: 20, width: "100%" }, deleteCard: { backgroundColor: colors.surface, borderRadius: 20, gap: 14, maxWidth: 420, padding: 24, width: "100%" }, deleteTitle: { color: colors.text, fontSize: 20, fontWeight: "900" }, deleteBody: { color: colors.text, fontSize: 13, lineHeight: 20 },
