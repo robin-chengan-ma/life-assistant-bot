@@ -24,15 +24,44 @@ function formatDateRange(start: string, end: string): string {
   return start === end ? start : `${start} ～ ${end}`;
 }
 
-// 待辦類型：一次性（既有的日期區間邏輯）／常態性（每月固定一天重複提醒，2026-11-28 新增，
-// 見 docs/ADR/discuss/robinson.md——Robin 不想每個月手動新增信用卡/車貸繳費這種固定提醒）。
+// 待辦類型：一次性（既有的日期區間邏輯）／常態性共三種（每月固定一天、每年固定一天、每月固定第N個
+// 星期幾，2026-11-28、2026-12-13 新增，見 docs/ADR/discuss/robinson.md——Robin 不想每個月/每年手動
+// 新增信用卡/車貸繳費、年費、固定聚會這類提醒）。
 const RECURRENCE_TYPE_OPTIONS: Array<{ label: string; value: TodoRecurrenceType }> = [
   { label: "一次性", value: "once" },
   { label: "常態性（每月固定一天）", value: "monthly" },
+  { label: "常態性（每年固定一天）", value: "yearly" },
+  { label: "常態性（每月固定第N個星期幾）", value: "monthly_weekday" },
 ];
 
-function formatTodoDate(item: Pick<TodoItem, "recurrence_type" | "recurrence_day" | "remind_start_date" | "remind_end_date">): string {
+const WEEK_ORDINAL_OPTIONS: Array<{ label: string; value: number }> = [
+  { label: "第一個", value: 1 },
+  { label: "第二個", value: 2 },
+  { label: "第三個", value: 3 },
+  { label: "第四個", value: 4 },
+];
+
+const WEEKDAY_OPTIONS: Array<{ label: string; value: number }> = [
+  { label: "星期日", value: 0 },
+  { label: "星期一", value: 1 },
+  { label: "星期二", value: 2 },
+  { label: "星期三", value: 3 },
+  { label: "星期四", value: 4 },
+  { label: "星期五", value: 5 },
+  { label: "星期六", value: 6 },
+];
+
+const WEEK_ORDINAL_LABELS = ["", "第一個", "第二個", "第三個", "第四個"];
+const WEEKDAY_LABELS = ["日", "一", "二", "三", "四", "五", "六"];
+
+function formatTodoDate(item: Pick<TodoItem, "recurrence_type" | "recurrence_day" | "recurrence_month" | "recurrence_weekday" | "recurrence_week_ordinal" | "remind_start_date" | "remind_end_date">): string {
   if (item.recurrence_type === "monthly") return `每月 ${item.recurrence_day} 號`;
+  if (item.recurrence_type === "yearly") return `每年 ${item.recurrence_month} 月 ${item.recurrence_day} 號`;
+  if (item.recurrence_type === "monthly_weekday") {
+    const ordinal = WEEK_ORDINAL_LABELS[item.recurrence_week_ordinal ?? 0] ?? "";
+    const weekday = WEEKDAY_LABELS[item.recurrence_weekday ?? 0] ?? "";
+    return `每月${ordinal}星期${weekday}`;
+  }
   return formatDateRange(item.remind_start_date ?? "", item.remind_end_date ?? "");
 }
 
@@ -109,19 +138,21 @@ export default function TodoScreen() {
     return () => clearTimeout(timer);
   }, [operationMessage, pendingDeletion]);
 
-  // 常態性（monthly）待辦沒有「結束日期」，每個月都會重複，永遠排在「進行中」，不會被歸類成已過期。
+  // 常態性（monthly／yearly／monthly_weekday）待辦沒有「結束日期」，永遠重複、永遠排在「進行中」，
+  // 不會被歸類成已過期；只有一次性（once）才有過期概念。
+  const isRecurring = (item: TodoItem) => item.recurrence_type !== "once";
   const sorted = items.slice().sort((left, right) => {
-    if (left.recurrence_type === "monthly" && right.recurrence_type !== "monthly") return 1;
-    if (right.recurrence_type === "monthly" && left.recurrence_type !== "monthly") return -1;
-    if (left.recurrence_type === "monthly" && right.recurrence_type === "monthly") {
-      return (left.recurrence_day ?? 0) - (right.recurrence_day ?? 0);
+    if (isRecurring(left) && !isRecurring(right)) return 1;
+    if (isRecurring(right) && !isRecurring(left)) return -1;
+    if (isRecurring(left) && isRecurring(right)) {
+      return formatTodoDate(left).localeCompare(formatTodoDate(right));
     }
     return (left.remind_start_date ?? "").localeCompare(right.remind_start_date ?? "");
   });
 
   const todayIso = todayIsoDate();
-  const expired = sorted.filter((item) => item.recurrence_type !== "monthly" && (item.remind_end_date ?? "") < todayIso);
-  const active = sorted.filter((item) => item.recurrence_type === "monthly" || (item.remind_end_date ?? "") >= todayIso);
+  const expired = sorted.filter((item) => !isRecurring(item) && (item.remind_end_date ?? "") < todayIso);
+  const active = sorted.filter((item) => isRecurring(item) || (item.remind_end_date ?? "") >= todayIso);
   const visible = tab === "active" ? active : expired;
 
   if (status === "guest") return <Redirect href="/login" />;
@@ -152,6 +183,9 @@ function TodoModal({ initial, onClose, onSaved, request }: { initial: TodoItem |
   const [content, setContent] = useState(initial?.content ?? "");
   const [recurrenceType, setRecurrenceType] = useState<TodoRecurrenceType>(initial?.recurrence_type ?? "once");
   const [recurrenceDay, setRecurrenceDay] = useState(initial?.recurrence_day ? String(initial.recurrence_day) : "");
+  const [recurrenceMonth, setRecurrenceMonth] = useState(initial?.recurrence_month ? String(initial.recurrence_month) : "");
+  const [recurrenceWeekday, setRecurrenceWeekday] = useState<number | null>(initial?.recurrence_weekday ?? null);
+  const [recurrenceWeekOrdinal, setRecurrenceWeekOrdinal] = useState<number | null>(initial?.recurrence_week_ordinal ?? null);
   const [remindStartDate, setRemindStartDate] = useState(initial?.remind_start_date ?? todayIsoDate());
   const [remindEndDate, setRemindEndDate] = useState(initial?.remind_end_date ?? initial?.remind_start_date ?? todayIsoDate());
   const [remindOffsets, setRemindOffsets] = useState<number[]>(initial?.remind_offsets?.length ? initial.remind_offsets : [0]);
@@ -173,6 +207,14 @@ function TodoModal({ initial, onClose, onSaved, request }: { initial: TodoItem |
     if (recurrenceType === "monthly") {
       const dayValue = Number(recurrenceDay);
       if (!Number.isInteger(dayValue) || dayValue < 1 || dayValue > 31) return "請輸入 1 到 31 之間的每月固定日期";
+    } else if (recurrenceType === "yearly") {
+      const monthValue = Number(recurrenceMonth);
+      const dayValue = Number(recurrenceDay);
+      if (!Number.isInteger(monthValue) || monthValue < 1 || monthValue > 12) return "請輸入 1 到 12 之間的月份";
+      if (!Number.isInteger(dayValue) || dayValue < 1 || dayValue > 31) return "請輸入 1 到 31 之間的日期";
+    } else if (recurrenceType === "monthly_weekday") {
+      if (recurrenceWeekOrdinal === null) return "請選擇第幾個星期幾";
+      if (recurrenceWeekday === null) return "請選擇星期幾";
     } else {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(remindStartDate) || !/^\d{4}-\d{2}-\d{2}$/.test(remindEndDate)) return "請選擇提醒日期";
       if (remindEndDate < remindStartDate) return "提醒結束日期不可早於開始日期";
@@ -187,9 +229,14 @@ function TodoModal({ initial, onClose, onSaved, request }: { initial: TodoItem |
     if (mutationInFlight.current) return;
     mutationInFlight.current = true;
     setSaving(true); setError(null);
+    const base = { content: content.trim(), remind_offsets: remindOffsets };
     const payload = recurrenceType === "monthly"
-      ? { content: content.trim(), remind_offsets: remindOffsets, recurrence_type: "monthly" as const, recurrence_day: Number(recurrenceDay) }
-      : { content: content.trim(), remind_offsets: remindOffsets, recurrence_type: "once" as const, remind_start_date: remindStartDate, remind_end_date: remindEndDate };
+      ? { ...base, recurrence_type: "monthly" as const, recurrence_day: Number(recurrenceDay) }
+      : recurrenceType === "yearly"
+      ? { ...base, recurrence_type: "yearly" as const, recurrence_month: Number(recurrenceMonth), recurrence_day: Number(recurrenceDay) }
+      : recurrenceType === "monthly_weekday"
+      ? { ...base, recurrence_type: "monthly_weekday" as const, recurrence_weekday: recurrenceWeekday ?? 0, recurrence_week_ordinal: recurrenceWeekOrdinal ?? 1 }
+      : { ...base, recurrence_type: "once" as const, remind_start_date: remindStartDate, remind_end_date: remindEndDate };
     try {
       if (initial) await updateTodo(request, initial.id, payload);
       else await createTodo(request, payload);
@@ -217,6 +264,34 @@ function TodoModal({ initial, onClose, onSaved, request }: { initial: TodoItem |
     </View>
     {recurrenceType === "monthly"
       ? <View style={styles.field}><Text style={styles.label}>每月固定日期</Text><TextInput inputMode="numeric" onChangeText={(value) => setRecurrenceDay(value.replace(/\D/g, ""))} placeholder="1-31" placeholderTextColor={colors.textMuted} style={[styles.input, styles.iosInputFontSize]} value={recurrenceDay} /></View>
+      : recurrenceType === "yearly"
+      ? <View style={styles.field}>
+          <Text style={styles.label}>每年固定月/日</Text>
+          <View style={styles.rowFields}>
+            <TextInput inputMode="numeric" onChangeText={(value) => setRecurrenceMonth(value.replace(/\D/g, ""))} placeholder="月（1-12）" placeholderTextColor={colors.textMuted} style={[styles.input, styles.iosInputFontSize, styles.rowField]} value={recurrenceMonth} />
+            <TextInput inputMode="numeric" onChangeText={(value) => setRecurrenceDay(value.replace(/\D/g, ""))} placeholder="日（1-31）" placeholderTextColor={colors.textMuted} style={[styles.input, styles.iosInputFontSize, styles.rowField]} value={recurrenceDay} />
+          </View>
+        </View>
+      : recurrenceType === "monthly_weekday"
+      ? <View style={styles.field}>
+          <Text style={styles.label}>每月固定第幾個星期幾</Text>
+          <View style={styles.chipRow}>
+            {WEEK_ORDINAL_OPTIONS.map((option) => {
+              const selected = recurrenceWeekOrdinal === option.value;
+              return <Pressable key={option.value} onPress={() => setRecurrenceWeekOrdinal(option.value)} style={[styles.chip, selected ? styles.chipSelected : null]}>
+                <Text style={[styles.chipText, selected ? styles.chipTextSelected : null]}>{option.label}</Text>
+              </Pressable>;
+            })}
+          </View>
+          <View style={styles.chipRow}>
+            {WEEKDAY_OPTIONS.map((option) => {
+              const selected = recurrenceWeekday === option.value;
+              return <Pressable key={option.value} onPress={() => setRecurrenceWeekday(option.value)} style={[styles.chip, selected ? styles.chipSelected : null]}>
+                <Text style={[styles.chipText, selected ? styles.chipTextSelected : null]}>{option.label}</Text>
+              </Pressable>;
+            })}
+          </View>
+        </View>
       : <TodoCalendarPicker endDate={remindEndDate} onChange={(range) => { setRemindStartDate(range.start); setRemindEndDate(range.end); }} startDate={remindStartDate} />}
     <View style={styles.field}><Text style={styles.label}>內容</Text><TextInput multiline onChangeText={setContent} placeholder="請輸入待辦內容" placeholderTextColor={colors.textMuted} style={[styles.input, styles.multiline, styles.iosInputFontSize]} value={content} /></View>
     <View style={styles.field}>
@@ -241,7 +316,7 @@ const createStyles = (colors: ReturnType<typeof useAppPreferences>["colors"], th
   message: { color: colors.danger, fontWeight: "700", textAlign: "center" }, empty: { color: colors.textMuted, padding: 24, textAlign: "center" }, card: { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: 16, borderWidth: 1, gap: 8, padding: 17 }, cardHeading: { alignItems: "flex-start", flexDirection: "row", gap: 10, justifyContent: "space-between" }, cardTitle: { color: colors.text, flex: 1, fontSize: 16, fontWeight: "900" }, meta: { color: colors.textMuted, fontSize: 12, fontWeight: "700" },
   actions: { flexDirection: "row", gap: 8, justifyContent: "flex-end" }, edit: { backgroundColor: colors.primarySoft, borderRadius: 9, paddingHorizontal: 14, paddingVertical: 8 }, editText: { color: colors.primaryDark, fontWeight: "800" }, delete: { backgroundColor: theme === "dark" ? "#432823" : "#FAD7D5", borderRadius: 9, paddingHorizontal: 14, paddingVertical: 8 }, deleteText: { color: colors.danger, fontWeight: "800" }, readOnly: { color: colors.textMuted, fontSize: 11 }, remindMeta: { color: colors.textMuted, fontSize: 12, fontWeight: "700" },
   modalRoot: { alignItems: "center", flex: 1, justifyContent: "center", padding: 18, width: "100%" }, backdrop: { backgroundColor: "rgba(18,35,32,.5)", bottom: 0, left: 0, position: "absolute", right: 0, top: 0 }, modalCard: { backgroundColor: colors.surface, borderRadius: 20, maxHeight: "94%", maxWidth: 480, width: "100%" }, close: { padding: 12, position: "absolute", right: 4, top: 4, zIndex: 2 }, modalContent: { gap: 13, padding: 22, paddingTop: 45 }, modalTitle: { color: colors.text, fontSize: 22, fontWeight: "900" },
-  field: { gap: 7 }, label: { color: colors.text, fontSize: 14, fontWeight: "800" }, input: { backgroundColor: theme === "dark" ? "#22332F" : colors.white, borderColor: colors.border, borderRadius: 11, borderWidth: 1, color: colors.text, padding: 12 }, multiline: { minHeight: 90, textAlignVertical: "top" }, iosInputFontSize: { fontSize: 16 },
+  field: { gap: 7 }, label: { color: colors.text, fontSize: 14, fontWeight: "800" }, input: { backgroundColor: theme === "dark" ? "#22332F" : colors.white, borderColor: colors.border, borderRadius: 11, borderWidth: 1, color: colors.text, padding: 12 }, multiline: { minHeight: 90, textAlignVertical: "top" }, iosInputFontSize: { fontSize: 16 }, rowFields: { flexDirection: "row", gap: 10 }, rowField: { flex: 1 },
   chipRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 }, chip: { backgroundColor: theme === "dark" ? "#22332F" : colors.white, borderColor: colors.border, borderRadius: 999, borderWidth: 1, paddingHorizontal: 14, paddingVertical: 8 }, chipSelected: { backgroundColor: colors.primary, borderColor: colors.primary }, chipText: { color: colors.text, fontWeight: "700" }, chipTextSelected: { color: theme === "dark" ? colors.background : colors.white },
   cancel: { borderColor: colors.border, borderRadius: 10, borderWidth: 1, paddingHorizontal: 18, paddingVertical: 10 }, cancelText: { color: colors.textMuted, fontWeight: "800" }, save: { backgroundColor: colors.primary, borderRadius: 10, paddingHorizontal: 20, paddingVertical: 10 }, saveText: { color: theme === "dark" ? colors.background : colors.white, fontWeight: "900" },
   deleteBackdrop: { alignItems: "center", backgroundColor: "rgba(18,35,32,.5)", flex: 1, justifyContent: "center", padding: 20, width: "100%" }, deleteCard: { backgroundColor: colors.surface, borderRadius: 20, gap: 14, maxWidth: 420, padding: 24, width: "100%" }, deleteTitle: { color: colors.text, fontSize: 20, fontWeight: "900" }, deleteBody: { color: colors.text, fontSize: 13, lineHeight: 20 },

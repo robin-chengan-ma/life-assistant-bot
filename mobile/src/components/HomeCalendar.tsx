@@ -53,8 +53,19 @@ function formatMonthDay(iso: string): string {
 // 是 null，不能沿用 `daysInRange()` 那套算法，改成針對未來 7 天逐日比對「這天是不是該月的
 // recurrence_day 那天」；該月天數不足時（例如 31 號遇到只有 30 天的月份）退回當月最後一天，
 // 跟推播邏輯（`src/bot/todo.py`）一致。
+// 2026-12-13 新增：yearly（每年固定月/日，比照 monthly 用「逐日比對」而非 daysInRange）、
+// monthly_weekday（每月固定第N個星期幾）比照同一套邏輯計算每個未來日期是否命中，演算法與
+// `src/bot/todo.py::_monthly_weekday_occurrence_date()` 一致（0=星期日～6=星期六）。
 function daysInMonth(year: number, month: number): number {
   return new Date(year, month, 0).getDate();
+}
+
+function monthlyWeekdayOccursOn(iso: string, recurrenceWeekday: number, recurrenceWeekOrdinal: number): boolean {
+  const [year, month, day] = iso.split("-").map(Number);
+  const firstWeekday = new Date(year, month - 1, 1).getDay();
+  const dayOffset = (recurrenceWeekday - firstWeekday + 7) % 7;
+  const targetDay = 1 + dayOffset + (recurrenceWeekOrdinal - 1) * 7;
+  return targetDay === day;
 }
 
 export function HomeCalendar() {
@@ -99,6 +110,8 @@ export function HomeCalendar() {
   }, [todos]);
 
   const monthlyTodos = useMemo(() => todos.filter((item) => item.recurrence_type === "monthly"), [todos]);
+  const yearlyTodos = useMemo(() => todos.filter((item) => item.recurrence_type === "yearly"), [todos]);
+  const monthlyWeekdayTodos = useMemo(() => todos.filter((item) => item.recurrence_type === "monthly_weekday"), [todos]);
 
   const monthlyTodosOn = useCallback(
     (iso: string): string[] => {
@@ -109,6 +122,26 @@ export function HomeCalendar() {
         .map((item) => item.content);
     },
     [monthlyTodos],
+  );
+
+  const yearlyTodosOn = useCallback(
+    (iso: string): string[] => {
+      const [year, month, day] = iso.split("-").map(Number);
+      const dayCount = daysInMonth(year, month);
+      return yearlyTodos
+        .filter((item) => item.recurrence_month === month && Math.min(item.recurrence_day ?? 1, dayCount) === day)
+        .map((item) => item.content);
+    },
+    [yearlyTodos],
+  );
+
+  const monthlyWeekdayTodosOn = useCallback(
+    (iso: string): string[] => {
+      return monthlyWeekdayTodos
+        .filter((item) => monthlyWeekdayOccursOn(iso, item.recurrence_weekday ?? 0, item.recurrence_week_ordinal ?? 1))
+        .map((item) => item.content);
+    },
+    [monthlyWeekdayTodos],
   );
 
   const birthdaysByMonthDay = useMemo(() => {
@@ -133,11 +166,13 @@ export function HomeCalendar() {
       if (birthdayNames.length) lines.push(`🎂 ${birthdayNames.join("、")}生日`);
       for (const content of todosByDate[iso] ?? []) lines.push(`📌 ${content}`);
       for (const content of monthlyTodosOn(iso)) lines.push(`📌 ${content}`);
+      for (const content of yearlyTodosOn(iso)) lines.push(`📌 ${content}`);
+      for (const content of monthlyWeekdayTodosOn(iso)) lines.push(`📌 ${content}`);
       if (!lines.length) continue;
       notices.push({ date: iso, label: offset === 0 ? `${formatMonthDay(iso)}（今天）` : formatMonthDay(iso), lines });
     }
     return notices;
-  }, [calendarDays, birthdaysByMonthDay, todosByDate, monthlyTodosOn]);
+  }, [calendarDays, birthdaysByMonthDay, todosByDate, monthlyTodosOn, yearlyTodosOn, monthlyWeekdayTodosOn]);
 
   const monthReady = Boolean(loadedMonths[visibleMonth]);
 

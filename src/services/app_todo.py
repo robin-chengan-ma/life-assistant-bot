@@ -19,6 +19,21 @@ Robin 反饋信用卡／車貸這類每月固定某一天要繳費的待辦，�
 `monthly` 類型沒有「一次性」的日期區間概念，`remind_start_date`／`remind_end_date` 改存 `None`；
 `remind_offsets` 的複選邏輯跟一次性待辦完全共用。`monthly` 待辦永遠不會「過期」（每個月都重複），
 Mobile 列表頁的「已過期／進行中」頁籤只套用在 `once` 類型（見 `mobile/app/todo.tsx`）。
+
+2026-12-13（再新增「每年固定一天」／「每月固定第N個星期幾」，見 migration 0111、
+docs/ADR/discuss/robinson.md）：Robin 要求除了「每月固定一天」之外，再支援每年固定某個月/日
+（例如年繳費用）跟每月固定第幾個星期幾（例如每月第一個星期六，比照母親節「每年5月第二個星期日」
+的概念，但 Robin 確認不需要「每年固定第N個星期幾」這種複合類型）。
+`recurrence_type` 擴充為 `once`／`monthly`／`yearly`／`monthly_weekday`：
+- `yearly`：沿用 `recurrence_day`（日）＋新增 `recurrence_month`（月），驗證邏輯比照生日設定
+  （月 1~12、日 1~31 各自獨立檢查，不做跨欄位的月份天數交叉驗證），超出當月實際天數時的退回
+  規則（比照生日 2/29）留給推播當下計算，不在新增/編輯階段擋下來。
+- `monthly_weekday`：新增 `recurrence_weekday`（0~6，0=星期日）＋`recurrence_week_ordinal`
+  （1~4，代表當月第幾個該星期幾）；Robin 明確表示不需要「最後一個」選項——每個月至少有 28 天，
+  任何星期幾在 1~4 範圍內一定存在第N個，不會有缺漏需要退回的情況。
+`yearly`／`monthly_weekday` 都跟 `monthly` 一樣沒有日期區間概念（`remind_start_date`／
+`remind_end_date` 存 `None`）、永遠不會過期、`remind_offsets` 複選邏輯完全共用、推播去重都沿用
+`important_notifications_log`（`year` 借用存年份*100+月份，見 `src/bot/todo.py`）。
 """
 
 from __future__ import annotations
@@ -46,7 +61,7 @@ class TodoNotFoundError(TodoError):
     """待辦事項不存在或不屬於目前使用者。"""
 
 
-_ALLOWED_RECURRENCE_TYPES = {"once", "monthly"}
+_ALLOWED_RECURRENCE_TYPES = {"once", "monthly", "yearly", "monthly_weekday"}
 
 
 def _parse_content(value: Any) -> str:
@@ -89,6 +104,24 @@ def _parse_recurrence_day(value: Any) -> int:
     return value
 
 
+def _parse_recurrence_month(value: Any) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or not (1 <= value <= 12):
+        raise TodoValidationError("請選擇正確的月份")
+    return value
+
+
+def _parse_recurrence_weekday(value: Any) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or not (0 <= value <= 6):
+        raise TodoValidationError("請選擇正確的星期幾")
+    return value
+
+
+def _parse_recurrence_week_ordinal(value: Any) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or not (1 <= value <= 4):
+        raise TodoValidationError("請選擇第一～第四個星期幾")
+    return value
+
+
 _ALLOWED_REMIND_OFFSETS = {0, 3, 7, 14}
 
 
@@ -105,6 +138,19 @@ def _parse_remind_offsets(value: Any) -> list[int]:
     return sorted(offsets, reverse=True)
 
 
+_RECURRING_DEFAULTS: dict[str, Any] = {
+    "remind_start_date": None,
+    "remind_end_date": None,
+    "recurrence_day": None,
+    "recurrence_month": None,
+    "recurrence_weekday": None,
+    "recurrence_week_ordinal": None,
+    # 常態性待辦不使用這個欄位去重（改用 important_notifications_log 以月份去重，
+    # 見 src/bot/todo.py），固定存空陣列即可。
+    "reminded_offsets_sent": [],
+}
+
+
 class AppTodoService:
     def __init__(self, db: TodoDatabase):
         self._db = db
@@ -116,8 +162,13 @@ class AppTodoService:
 
     @staticmethod
     def _sort_key(item: dict[str, Any]) -> tuple:
-        if item["recurrence_type"] == "monthly":
+        recurrence_type = item["recurrence_type"]
+        if recurrence_type == "monthly":
             return (1, item["recurrence_day"], item["content"])
+        if recurrence_type == "yearly":
+            return (2, item["recurrence_month"], item["recurrence_day"], item["content"])
+        if recurrence_type == "monthly_weekday":
+            return (3, item["recurrence_week_ordinal"], item["recurrence_weekday"], item["content"])
         return (0, item["remind_start_date"], item["content"])
 
     def create(self, owner_user_id: int, payload: dict[str, Any]) -> dict[str, Any]:
@@ -160,14 +211,30 @@ class AppTodoService:
         if recurrence_type == "monthly":
             return {
                 "content": content,
-                "remind_start_date": None,
-                "remind_end_date": None,
                 "recurrence_type": "monthly",
-                "recurrence_day": _parse_recurrence_day(payload.get("recurrence_day")),
                 "remind_offsets": remind_offsets,
-                # 常態性待辦不使用這個欄位去重（改用 important_notifications_log 以月份去重，
-                # 見 src/bot/todo.py），固定存空陣列即可。
-                "reminded_offsets_sent": [],
+                **_RECURRING_DEFAULTS,
+                "recurrence_day": _parse_recurrence_day(payload.get("recurrence_day")),
+            }
+
+        if recurrence_type == "yearly":
+            return {
+                "content": content,
+                "recurrence_type": "yearly",
+                "remind_offsets": remind_offsets,
+                **_RECURRING_DEFAULTS,
+                "recurrence_month": _parse_recurrence_month(payload.get("recurrence_month")),
+                "recurrence_day": _parse_recurrence_day(payload.get("recurrence_day")),
+            }
+
+        if recurrence_type == "monthly_weekday":
+            return {
+                "content": content,
+                "recurrence_type": "monthly_weekday",
+                "remind_offsets": remind_offsets,
+                **_RECURRING_DEFAULTS,
+                "recurrence_weekday": _parse_recurrence_weekday(payload.get("recurrence_weekday")),
+                "recurrence_week_ordinal": _parse_recurrence_week_ordinal(payload.get("recurrence_week_ordinal")),
             }
 
         start, end = _parse_remind_date_range(payload)
@@ -177,6 +244,9 @@ class AppTodoService:
             "remind_end_date": end,
             "recurrence_type": "once",
             "recurrence_day": None,
+            "recurrence_month": None,
+            "recurrence_weekday": None,
+            "recurrence_week_ordinal": None,
             "remind_offsets": remind_offsets,
             # 日期異動後，舊的「哪些 offset 已經推播過」紀錄就不再適用，新增／編輯都重置，
             # 讓新的日期重新走一輪完整的提前提醒。

@@ -42,7 +42,12 @@ export type AuthRequest = <T>(path: string, options?: RequestInit) => Promise<T>
 // 2026-11-28（同日再追加）：新增 recurrence_type（once／monthly）與 recurrence_day（1~31，只有
 // monthly 有意義），支援「每月固定一天」常態性待辦；monthly 類型時 remind_start_date／
 // remind_end_date 一律是 null。
-export type TodoRecurrenceType = "once" | "monthly";
+// 2026-12-13（見 docs/ADR/discuss/robinson.md）：再新增 yearly（每年固定月/日，像生日但不限制週期
+// 一定是「年」以外沒有別的意義）與 monthly_weekday（每月固定第N個星期幾，例如每月第一個星期六）。
+// yearly 用 recurrence_month＋recurrence_day；monthly_weekday 用 recurrence_weekday（0=星期日～6=
+// 星期六）＋recurrence_week_ordinal（1~4，第幾個）。三種常態性類型都一樣沒有 remind_start_date／
+// remind_end_date。
+export type TodoRecurrenceType = "once" | "monthly" | "yearly" | "monthly_weekday";
 
 export type TodoItem = {
   id: number;
@@ -50,6 +55,9 @@ export type TodoItem = {
   content: string;
   recurrence_type: TodoRecurrenceType;
   recurrence_day: number | null;
+  recurrence_month: number | null;
+  recurrence_weekday: number | null;
+  recurrence_week_ordinal: number | null;
   remind_start_date: string | null;
   remind_end_date: string | null;
   remind_offsets: number[];
@@ -251,6 +259,9 @@ export type TodoWritePayload = {
   remind_offsets: number[];
   recurrence_type?: TodoRecurrenceType;
   recurrence_day?: number;
+  recurrence_month?: number;
+  recurrence_weekday?: number;
+  recurrence_week_ordinal?: number;
   remind_start_date?: string;
   remind_end_date?: string;
 };

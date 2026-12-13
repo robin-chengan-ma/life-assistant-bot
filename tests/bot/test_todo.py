@@ -196,3 +196,129 @@ def test_check_and_push_monthly_reminder_advance_offset(fake_db):
 
     telegram_client.send_text.assert_called_once()
     assert "3 天後" in telegram_client.send_text.call_args.kwargs["text"]
+
+
+def _yearly_row(user_id: int, content: str, recurrence_month: int, recurrence_day: int, remind_offsets: list[int] | None = None) -> dict:
+    return {
+        "user_id": user_id,
+        "content": content,
+        "recurrence_type": "yearly",
+        "recurrence_month": recurrence_month,
+        "recurrence_day": recurrence_day,
+        "remind_start_date": None,
+        "remind_end_date": None,
+        "remind_offsets": remind_offsets or [0],
+        "reminded_offsets_sent": [],
+    }
+
+
+def _monthly_weekday_row(
+    user_id: int,
+    content: str,
+    recurrence_weekday: int,
+    recurrence_week_ordinal: int,
+    remind_offsets: list[int] | None = None,
+) -> dict:
+    return {
+        "user_id": user_id,
+        "content": content,
+        "recurrence_type": "monthly_weekday",
+        "recurrence_weekday": recurrence_weekday,
+        "recurrence_week_ordinal": recurrence_week_ordinal,
+        "remind_start_date": None,
+        "remind_end_date": None,
+        "remind_offsets": remind_offsets or [0],
+        "reminded_offsets_sent": [],
+    }
+
+
+def test_check_and_push_yearly_reminder_sends_on_recurrence_date(fake_db):
+    fake_db.insert("users", {"telegram_user_id": 555, "role": "Robin", "is_owner": True})
+    fake_db.insert("todos", _yearly_row(1, "繳車險", recurrence_month=5, recurrence_day=20))
+    telegram_client = MagicMock()
+    now = datetime(2026, 5, 20, 0, 35, tzinfo=UTC)
+
+    todo.check_and_push_reminders(fake_db, telegram_client, now=now)
+
+    telegram_client.send_text.assert_called_once()
+    assert "繳車險" in telegram_client.send_text.call_args.kwargs["text"]
+
+
+def test_check_and_push_yearly_reminder_repeats_every_year(fake_db):
+    fake_db.insert("users", {"telegram_user_id": 555, "role": "Robin", "is_owner": True})
+    fake_db.insert("todos", _yearly_row(1, "繳車險", recurrence_month=5, recurrence_day=20))
+    telegram_client = MagicMock()
+
+    todo.check_and_push_reminders(fake_db, telegram_client, now=datetime(2026, 5, 20, 0, 35, tzinfo=UTC))
+    todo.check_and_push_reminders(fake_db, telegram_client, now=datetime(2026, 5, 20, 0, 50, tzinfo=UTC))
+    assert telegram_client.send_text.call_count == 1
+
+    todo.check_and_push_reminders(fake_db, telegram_client, now=datetime(2027, 5, 20, 0, 35, tzinfo=UTC))
+    assert telegram_client.send_text.call_count == 2
+
+
+def test_check_and_push_yearly_reminder_clamps_feb_29_in_non_leap_year(fake_db):
+    fake_db.insert("users", {"telegram_user_id": 555, "role": "Robin", "is_owner": True})
+    fake_db.insert("todos", _yearly_row(1, "特殊紀念日", recurrence_month=2, recurrence_day=29))
+    telegram_client = MagicMock()
+    # 2027 年非閏年，2/29 應該退回 2/28。
+    now = datetime(2027, 2, 28, 0, 35, tzinfo=UTC)
+
+    todo.check_and_push_reminders(fake_db, telegram_client, now=now)
+
+    telegram_client.send_text.assert_called_once()
+
+
+def test_check_and_push_yearly_reminder_advance_offset(fake_db):
+    fake_db.insert("users", {"telegram_user_id": 555, "role": "Robin", "is_owner": True})
+    fake_db.insert("todos", _yearly_row(1, "繳車險", recurrence_month=5, recurrence_day=20, remind_offsets=[7]))
+    telegram_client = MagicMock()
+    # 提前 7 天：5/20 - 7 = 5/13。
+    now = datetime(2026, 5, 13, 0, 35, tzinfo=UTC)
+
+    todo.check_and_push_reminders(fake_db, telegram_client, now=now)
+
+    telegram_client.send_text.assert_called_once()
+    assert "7 天後" in telegram_client.send_text.call_args.kwargs["text"]
+
+
+def test_check_and_push_monthly_weekday_reminder_sends_on_nth_weekday(fake_db):
+    fake_db.insert("users", {"telegram_user_id": 555, "role": "Robin", "is_owner": True})
+    # 2026-08-01 是星期六，是當月第 1 個星期六。
+    fake_db.insert("todos", _monthly_weekday_row(1, "打掃", recurrence_weekday=6, recurrence_week_ordinal=1))
+    telegram_client = MagicMock()
+    now = datetime(2026, 8, 1, 0, 35, tzinfo=UTC)
+
+    todo.check_and_push_reminders(fake_db, telegram_client, now=now)
+
+    telegram_client.send_text.assert_called_once()
+    assert "打掃" in telegram_client.send_text.call_args.kwargs["text"]
+    assert "第 1 個星期六" in telegram_client.send_text.call_args.kwargs["text"]
+
+
+def test_check_and_push_monthly_weekday_reminder_repeats_every_month(fake_db):
+    fake_db.insert("users", {"telegram_user_id": 555, "role": "Robin", "is_owner": True})
+    fake_db.insert("todos", _monthly_weekday_row(1, "打掃", recurrence_weekday=6, recurrence_week_ordinal=1))
+    telegram_client = MagicMock()
+
+    # 2026-08-01（第1個星期六）送出
+    todo.check_and_push_reminders(fake_db, telegram_client, now=datetime(2026, 8, 1, 0, 35, tzinfo=UTC))
+    todo.check_and_push_reminders(fake_db, telegram_client, now=datetime(2026, 8, 1, 0, 50, tzinfo=UTC))
+    assert telegram_client.send_text.call_count == 1
+
+    # 2026-09-05 是 9 月第 1 個星期六，應該重新推播一次。
+    todo.check_and_push_reminders(fake_db, telegram_client, now=datetime(2026, 9, 5, 0, 35, tzinfo=UTC))
+    assert telegram_client.send_text.call_count == 2
+
+
+def test_check_and_push_monthly_weekday_reminder_advance_offset(fake_db):
+    fake_db.insert("users", {"telegram_user_id": 555, "role": "Robin", "is_owner": True})
+    fake_db.insert("todos", _monthly_weekday_row(1, "打掃", recurrence_weekday=6, recurrence_week_ordinal=1, remind_offsets=[3]))
+    telegram_client = MagicMock()
+    # 2026-08-01 的第1個星期六，提前3天 = 7/29。
+    now = datetime(2026, 7, 29, 0, 35, tzinfo=UTC)
+
+    todo.check_and_push_reminders(fake_db, telegram_client, now=now)
+
+    telegram_client.send_text.assert_called_once()
+    assert "3 天後" in telegram_client.send_text.call_args.kwargs["text"]

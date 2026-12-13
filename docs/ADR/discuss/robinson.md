@@ -1619,3 +1619,40 @@ Mobile `tsc --noEmit` 零錯誤。`docs/specs/SPEC.md` FR-31d 同步新增。尚
 Mobile `todo.tsx`／`HomeCalendar.tsx`／`analyticsApi.ts` 均配合調整。全專案
 `python3 -m pytest -q` 540 passed，`ruff check` 乾淨，Mobile `tsc --noEmit` 零錯誤。
 `docs/specs/SPEC.md` FR-4e（性別，見 debug ADR）、FR-53g、FR-31e 同步新增。尚未 commit，待 Robin 確認。
+
+
+## 2026-12-13 待辦事項再新增「每年固定一天」與「每月固定第N個星期幾」兩種常態性類型
+
+**狀態**：accepted
+
+**背景**：Robin 提出除了既有「每月固定一天」之外，還想要兩個新選項：(1) 常態性「每年固定一天」
+（例如每年固定繳某筆年費的月/日）；(2) 常態性「每月固定第N個星期幾」（例如每月第一個禮拜六），
+用法比照母親節「每年5月第二個禮拜日」的概念舉例，但只是用來說明「第N個星期幾」這個概念，不是
+要求真的做「每年固定第N個星期幾」這種年＋序數星期幾的複合類型。
+
+**決策**：確認範圍後（透過 `AskUserQuestion` 二次確認，Robin 回覆「兩個都做」），兩個新類型都要
+實作，但排除以下兩項 Robin 明確表示沒必要的延伸：①「每年固定第N個星期幾」（母親節字面上的複合
+類型）；②「每月最後一個星期幾」的序數選項（Robin 認為跟「選第一個」重複，沒必要，而且每個月至少
+28 天，1~4 的序數範圍內一定存在對應的星期幾出現次數，不會有「缺漏需要退回」的情況，跟生日 2/29
+需要退回處理的狀況不同）。
+
+最終設計：`recurrence_type` 擴充為 `once`／`monthly`／`yearly`／`monthly_weekday` 四種。
+`yearly` 新增 `recurrence_month`（1~12）欄位，搭配既有 `recurrence_day`（1~31）組成「每年固定
+月/日」，天數超出當月實際天數時退回當月最後一天（比照生日 2/29）。`monthly_weekday` 新增
+`recurrence_weekday`（0=星期日～6=星期六，對齊 PostgreSQL `EXTRACT(DOW FROM date)` 慣例，Python
+端用 `(date.weekday() + 1) % 7` 換算）與 `recurrence_week_ordinal`（1~4，當月第幾個該星期幾）。
+兩種新類型同樣沒有日期區間概念、提前提醒邏輯與既有類型完全共用。推播去重：`yearly` 比照生日用
+純年份當去重鍵（一年只推一次）；`monthly_weekday` 比照既有 `monthly` 用「年份*100+月份」當去重鍵
+（每個月重新推播一次）。
+
+**後果**：新增 migration `0111_todo_recurrence_yearly_and_weekday.sql`；
+`src/services/app_todo.py`（新增三個解析函式、`_RECURRING_DEFAULTS` 共用預設值、`_sort_key()`
+擴充四種排序）／`src/bot/todo.py`（新增 `_yearly_occurrence_date()`／
+`_monthly_weekday_occurrence_date()` 兩個日期計算函式、對應的推播與去重邏輯）／
+`src/services/app_analytics.py::dashboard()`（今日待辦數 SQL 擴充涵蓋新類型）均配合調整；
+Mobile `todo.tsx`（待辦類型從 2 個 chip 選項擴充為 4 個，`yearly` 用月/日兩個輸入框、
+`monthly_weekday` 用「第幾個」＋「星期幾」兩組 chip 選擇）／`HomeCalendar.tsx`（「未來一週注意
+事項」週提醒邏輯新增兩種類型的逐日比對）／`analyticsApi.ts`（型別擴充）均配合調整。全專案
+`python3 -m pytest -q` 555 passed（新增 14 支測試），`ruff check` 乾淨，Mobile `tsc --noEmit`
+零錯誤。`docs/specs/SPEC.md` 新增 FR-31f、`docs/reference/db_schema.md`／`api_schema.md` 同步
+更新。尚未 commit，待 Robin 確認。

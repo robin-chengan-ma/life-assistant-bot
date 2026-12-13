@@ -306,8 +306,8 @@ payload、帳號、密碼或 Token。
 
 | 項目 | 狀態 | 對應 FR | 說明 |
 | --- | --- | --- | --- |
-| `GET /api/app/todos` | 已實作（`list_todos()`） | FR-31／FR-31e | 查詢本人可見的待辦清單，欄位為 `content`／`recurrence_type`（`once`／`monthly`，2026-11-28 新增）／`recurrence_day`（`monthly` 才有值）／`remind_start_date`／`remind_end_date`（`monthly` 為 `null`）／`remind_offsets`（2026-11-26 新增，提前提醒天數） |
-| `POST /api/app/todos` | 已實作（`create_todo()`） | FR-31／FR-32a／FR-31e | 新增一筆待辦；`recurrence_type=once`（預設）時 `remind_end_date` 需 ≥ `remind_start_date`，`recurrence_type=monthly` 時改帶 `recurrence_day`（1～31）、不帶日期區間；`remind_offsets` 可複選 `{0,3,7,14}`，預設 `[0]` |
+| `GET /api/app/todos` | 已實作（`list_todos()`） | FR-31／FR-31e／FR-31f | 查詢本人可見的待辦清單，欄位為 `content`／`recurrence_type`（`once`／`monthly`／`yearly`／`monthly_weekday`，2026-11-28、2026-12-13 新增）／`recurrence_day`（`monthly`／`yearly` 才有值）／`recurrence_month`（`yearly` 才有值，1~12）／`recurrence_weekday`（`monthly_weekday` 才有值，0=星期日～6=星期六）／`recurrence_week_ordinal`（`monthly_weekday` 才有值，1~4）／`remind_start_date`／`remind_end_date`（常態性類型皆為 `null`）／`remind_offsets`（2026-11-26 新增，提前提醒天數） |
+| `POST /api/app/todos` | 已實作（`create_todo()`） | FR-31／FR-32a／FR-31e／FR-31f | 新增一筆待辦；`recurrence_type=once`（預設）時 `remind_end_date` 需 ≥ `remind_start_date`；`recurrence_type=monthly` 時改帶 `recurrence_day`（1～31）；`recurrence_type=yearly` 時帶 `recurrence_month`（1~12）＋`recurrence_day`（1~31）；`recurrence_type=monthly_weekday` 時帶 `recurrence_weekday`（0~6）＋`recurrence_week_ordinal`（1~4）；三種常態性類型皆不帶日期區間；`remind_offsets` 可複選 `{0,3,7,14}`，預設 `[0]` |
 | `PATCH /api/app/todos/<id>` | 已實作（`update_todo()`） | FR-31 | 更新一筆待辦 |
 | `DELETE /api/app/todos/<id>` | 已實作（`delete_todo()`） | FR-31 | 刪除一筆待辦 |
 | `GET /api/app/calendar?year=&month=` | 已實作（`AppCalendarService`，包 `TaiwanCalendarService`） | FR-31c | 回傳該月每天的國定假日／補班標記（`is_holiday`／`name`／`holiday_category`／`description`），供 `TodoCalendarPicker.tsx`／`HomeCalendar.tsx` 顯示 |

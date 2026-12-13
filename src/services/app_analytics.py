@@ -172,6 +172,10 @@ class AppAnalyticsService:
                 AND (
                   (recurrence_type = 'once' AND %s BETWEEN remind_start_date AND remind_end_date)
                   OR (recurrence_type = 'monthly' AND recurrence_day = EXTRACT(DAY FROM %s::date)::int)
+                  OR (recurrence_type = 'yearly' AND recurrence_month = EXTRACT(MONTH FROM %s::date)::int
+                      AND recurrence_day = EXTRACT(DAY FROM %s::date)::int)
+                  OR (recurrence_type = 'monthly_weekday' AND recurrence_weekday = EXTRACT(DOW FROM %s::date)::int
+                      AND recurrence_week_ordinal = CEIL(EXTRACT(DAY FROM %s::date) / 7.0)::int)
                 )) AS todo_count,
               (SELECT COALESCE(SUM(amount), 0) FROM transactions WHERE user_id = %s
                 AND type = 'expense' AND transaction_date = %s) AS expense_today,
@@ -193,7 +197,8 @@ class AppAnalyticsService:
               (SELECT weight_kg FROM body_weight_logs WHERE user_id = %s ORDER BY entry_date DESC, created_at DESC LIMIT 1) AS latest_weight,
               (SELECT CASE WHEN EXISTS (SELECT 1 FROM body_weight_logs WHERE user_id = %s AND entry_date = %s) THEN 1 ELSE 0 END) AS weight_count
             """,
-            (user.database_id, target_date, target_date)
+            (user.database_id,)
+            + (target_date,) * 6
             + (user.database_id, target_date) * 13
             + (user.database_id,)
             + (user.database_id, target_date),
